@@ -1,0 +1,14 @@
+{
+  "appId": "com.hexcodegame.app",
+  "appName": "HexCode Game",
+  "webDir": "dist",
+  "bundledWebRuntime": false,
+  "server": {
+    "androidScheme": "https"
+  },
+  "plugins": {
+    "SplashScreen": {
+      "launchAutoHide": true
+    }
+  }
+}
