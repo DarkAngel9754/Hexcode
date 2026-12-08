@@ -1,6 +1,7 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   CHANNELS,
+  ChannelKey,
   LEVELS,
   Level,
   allowedNextDigits,
@@ -11,6 +12,7 @@ import {
   hexToRgb,
   hotColdVerdict,
   matchAccuracy,
+  partialCreditPoints,
 } from './hexUtils'
 import HexDecoder from './components/HexDecoder'
 import HexKeypad from './components/HexKeypad'
@@ -23,6 +25,10 @@ import DailyChallenge from './components/DailyChallenge'
 import Tutorial from './components/Tutorial'
 import { usePersistedState } from './usePersistedState'
 import { useHexEntry } from './useHexEntry'
+import ProfilePanel from './components/ProfilePanel'
+import { Challenge, challengeUrl, readChallengeFromHash } from './challenge'
+import { useProgress } from './progress'
+import { fx } from './feedback'
 
 type Mode = 'guess' | 'daily' | 'mix' | 'quiz'
 
@@ -33,11 +39,13 @@ interface GameState {
   won: boolean
   feedback: string
   showHint: boolean
+  challenge?: Challenge // a friend's challenge, played on the friend's level
+  focus?: ChannelKey // practice round: only this channel is hidden
 }
 
 const ARROWS = { up: '⬆', down: '⬇', exact: '✓' }
 
-function newRound(level: Level): GameState {
+function newRound(level: Level, extra: Partial<GameState> = {}): GameState {
   return {
     color: generateColorForLevel(getLevel(level)),
     guesses: [],
@@ -45,68 +53,104 @@ function newRound(level: Level): GameState {
     won: false,
     feedback: '',
     showHint: false,
+    ...extra,
+  }
+}
+
+async function shareOrCopy(text: string): Promise<string> {
+  try {
+    if (navigator.share) {
+      await navigator.share({ text })
+      return ''
+    }
+    await navigator.clipboard.writeText(text)
+    return 'Link copied! Send it to a friend.'
+  } catch (e) {
+    return (e as Error).name === 'AbortError' ? '' : 'Could not share from this browser.'
   }
 }
 
 export default function App() {
+  const { unlock, bump, record, toast, unlocked } = useProgress()
   const [levelId, setLevelId] = usePersistedState<Level>('level', 'basics')
   const [score, setScore] = usePersistedState('score', 0)
   const [bestScore, setBestScore] = usePersistedState('bestScore', 0)
   const [gameState, setGameState] = useState<GameState>(() => newRound(levelId))
   const [showLesson, setShowLesson] = useState(false)
+  const [showProfile, setShowProfile] = useState(false)
   const [tutorialDone, setTutorialDone] = usePersistedState('tutorialDone', false)
   const [showTutorial, setShowTutorial] = useState(!tutorialDone)
   const [mode, setMode] = useState<Mode>('guess')
+  const [shareStatus, setShareStatus] = useState('')
+  const overlayOpen = showTutorial || showProfile
   const { code, addDigit, backspace, clear, submit } = useHexEntry(
-    mode === 'guess' && gameState.gameActive && !showTutorial,
+    mode === 'guess' && gameState.gameActive && !overlayOpen,
     handleGuess
   )
 
-  const level = getLevel(levelId)
+  const practice = gameState.focus !== undefined
+  const level = getLevel(gameState.challenge?.level ?? levelId)
   const lastGuess = gameState.guesses[gameState.guesses.length - 1]
   // Points for solving on the next guess; partial credit is a share of this, so finishing always pays more
   function winPoints(guessCount: number) {
-    return Math.round(Math.max(100 - guessCount * 10, 10) * level.multiplier)
+    return practice ? 0 : Math.round(Math.max(100 - guessCount * 10, 10) * level.multiplier)
   }
   const bestAccuracy = Math.max(0, ...gameState.guesses.map(g => matchAccuracy(g, gameState.color)))
   const partial = {
     pct: Math.round(bestAccuracy * 100),
-    points:
-      bestAccuracy > 0.5
-        ? Math.round(winPoints(gameState.guesses.length + 1) * 0.6 * ((bestAccuracy - 0.5) / 0.5) ** 2)
-        : 0,
+    points: partialCreditPoints(bestAccuracy, winPoints(gameState.guesses.length + 1)),
   }
-  const hint = level.hintDigits > 0 ? gameState.color.slice(0, 1 + level.hintDigits).padEnd(7, '•') : ''
+  // Practice reveals every pair except the one being practised
+  const hint = practice
+    ? '#' + CHANNELS.map((ch, i) => (ch.key === gameState.focus ? '••' : gameState.color.slice(1 + i * 2, 3 + i * 2))).join('')
+    : level.hintDigits > 0
+      ? gameState.color.slice(0, 1 + level.hintDigits).padEnd(7, '•')
+      : ''
+
+  function addPoints(points: number) {
+    if (points <= 0) return
+    const newScore = score + points
+    setScore(newScore)
+    setBestScore(b => Math.max(b, newScore))
+  }
 
   function handleGuess(code: string) {
     const guess = '#' + code
     const newGuesses = [...gameState.guesses, guess]
+    record(guess, gameState.color)
 
-    if (guess === gameState.color) {
-      const pointsEarned = winPoints(newGuesses.length)
-      const newScore = score + pointsEarned
-      setScore(newScore)
-      setBestScore(b => Math.max(b, newScore))
-      setGameState(prev => ({
-        ...prev,
-        gameActive: false,
-        won: true,
-        feedback: `🎉 Correct! +${pointsEarned} points`,
-        guesses: newGuesses,
-      }))
-    } else {
+    if (guess !== gameState.color) {
+      fx.wrong()
       const pct = Math.round(matchAccuracy(guess, gameState.color) * 100)
       setGameState(prev => ({ ...prev, guesses: newGuesses, feedback: `${hotColdVerdict(guess, prev.color)} · ${pct}% match` }))
+      return
     }
+
+    fx.correct()
+    const points = winPoints(newGuesses.length)
+    addPoints(points)
+    let feedback = practice ? `🎯 Practice solved in ${newGuesses.length}!` : `🎉 Correct! +${points} points`
+    const ch = gameState.challenge
+    if (ch) {
+      const n = newGuesses.length
+      if (n < ch.guesses) {
+        feedback = `⚔️ You beat it: ${n} vs ${ch.guesses} guesses! +${points}`
+        unlock('challenge_win')
+      } else if (n === ch.guesses) feedback = `⚔️ A tie: ${n} guesses each. +${points}`
+      else feedback = `⚔️ They win this one: ${ch.guesses} vs your ${n}. +${points}`
+    }
+    setGameState(prev => ({ ...prev, gameActive: false, won: true, feedback, guesses: newGuesses }))
+
+    unlock('first_solve')
+    if (newGuesses.length === 1 && !practice) unlock('one_guess')
+    if (level.id === 'expert' && !practice) unlock('expert')
+    if (level.id === 'basics' && !practice && bump('basicsSolves') >= 10) unlock('basics10')
   }
 
   function bankPartialCredit() {
     const earned = partial.points
-    if (earned > 0) {
-      const newScore = score + earned
-      setScore(newScore)
-      setBestScore(b => Math.max(b, newScore))
-    }
+    addPoints(earned)
+    if (earned > 0 && partial.pct >= 95) unlock('bank95')
     setGameState(prev => ({
       ...prev,
       gameActive: false,
@@ -114,15 +158,56 @@ export default function App() {
       feedback:
         earned > 0
           ? `🎯 Banked +${earned} points for a ${partial.pct}% match`
-          : '👀 Answer revealed. Get above 50% match to earn partial credit.',
+          : practice
+            ? '👀 Answer revealed.'
+            : '👀 Answer revealed. Get above 50% match to earn partial credit.',
     }))
     clear()
   }
+
+  async function challengeFriend() {
+    const n = gameState.guesses.length
+    const url = challengeUrl(location.origin + location.pathname, { color: gameState.color, guesses: n, level: level.id })
+    setShareStatus(
+      await shareOrCopy(
+        `I solved this HexCode color in ${n} ${n === 1 ? 'guess' : 'guesses'} on ${level.name}. Can you beat me? 🎨\n${url}`
+      )
+    )
+  }
+
+  function startChallenge(c: Challenge) {
+    setMode('guess')
+    setShareStatus('')
+    setGameState(newRound(c.level, { color: c.color, challenge: c }))
+    clear()
+  }
+
+  function startPractice(focus: ChannelKey) {
+    setShowProfile(false)
+    setMode('guess')
+    setShareStatus('')
+    setGameState(newRound(levelId, { focus, showHint: true }))
+    clear()
+  }
+
+  // Open a friend's challenge from the link (#c=...), then tidy the address bar
+  useEffect(() => {
+    function fromHash() {
+      const c = readChallengeFromHash(location.hash)
+      if (!c) return
+      startChallenge(c)
+      history.replaceState(null, '', location.pathname + location.search)
+    }
+    fromHash()
+    window.addEventListener('hashchange', fromHash)
+    return () => window.removeEventListener('hashchange', fromHash)
+  }, [])
 
   function closeTutorial(startPlaying: boolean) {
     setShowTutorial(false)
     setTutorialDone(true)
     if (!startPlaying) return
+    unlock('tutorial')
     setMode('guess')
     if (levelId !== 'basics') {
       setLevelId('basics')
@@ -132,40 +217,65 @@ export default function App() {
 
   function nextRound() {
     setGameState(newRound(levelId))
+    setShareStatus('')
     clear()
   }
 
   function resetGame(newLevel: Level = levelId) {
     setScore(0)
     setGameState(newRound(newLevel))
+    setShareStatus('')
     clear()
   }
 
   // The band under the target shows your typed code once complete, otherwise your last guess
   const bandColor = code.length === 6 ? '#' + code : gameState.gameActive ? lastGuess : undefined
   const bandLabel = code.length === 6 ? 'your code' : 'last guess'
+  const achievementCount = Object.keys(unlocked).length
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-gray-900 to-gray-800 text-white px-4 pb-6">
       <div className="max-w-md mx-auto">
         {/* Header */}
-        <div className="flex items-center justify-between pt-3 pb-3">
-          <h1 className="text-2xl font-bold">HexCode</h1>
+        <div className="flex items-center gap-1.5 pt-3 pb-3">
+          <h1 className="text-2xl font-bold mr-auto">HexCode</h1>
+          <button
+            onClick={() => setShowProfile(true)}
+            className="px-2.5 py-1.5 bg-gray-700 hover:bg-gray-600 rounded-lg text-sm font-semibold transition"
+            aria-label="Progress and settings"
+            title="Progress and settings"
+          >
+            🏆 {achievementCount}
+          </button>
           <button
             onClick={() => setShowTutorial(true)}
-            className="ml-auto mr-2 px-3 py-1.5 bg-gray-700 hover:bg-gray-600 rounded-lg text-sm font-semibold transition"
+            className="px-2.5 py-1.5 bg-gray-700 hover:bg-gray-600 rounded-lg text-sm font-semibold transition"
+            aria-label="Tutorial"
+            title="Tutorial"
           >
-            ▶ Tutorial
+            ▶<span className="hidden sm:inline"> Tutorial</span>
           </button>
           <button
             onClick={() => setShowLesson(s => !s)}
-            className="px-3 py-1.5 bg-gray-700 hover:bg-gray-600 rounded-lg text-sm font-semibold transition"
+            className="px-2.5 py-1.5 bg-gray-700 hover:bg-gray-600 rounded-lg text-sm font-semibold transition"
           >
-            {showLesson ? '📕 Hide lesson' : '📘 Learn hex'}
+            {showLesson ? '📕 Hide' : '📘 Learn'}
           </button>
         </div>
         {showLesson && <HexLesson />}
         {showTutorial && <Tutorial onClose={closeTutorial} />}
+        {showProfile && <ProfilePanel onClose={() => setShowProfile(false)} onPractice={startPractice} />}
+        {toast && (
+          <div
+            className="fixed top-3 inset-x-0 z-[60] flex justify-center px-4 pointer-events-none"
+            role="status"
+            aria-live="polite"
+          >
+            <div className="px-4 py-2.5 bg-yellow-500 text-gray-900 rounded-xl shadow-lg font-semibold text-sm">
+              🏆 Unlocked: {toast.icon} {toast.name}
+            </div>
+          </div>
+        )}
 
         {/* Mode Tabs */}
         <div className="mb-3 grid grid-cols-4 gap-1 p-1 bg-gray-800 rounded-lg">
@@ -183,12 +293,32 @@ export default function App() {
           ))}
         </div>
 
-        {mode === 'daily' && <DailyChallenge paused={showTutorial} />}
+        {mode === 'daily' && <DailyChallenge paused={overlayOpen} />}
         {mode === 'mix' && <MixPractice />}
         {mode === 'quiz' && <ColorQuiz />}
         {mode === 'guess' && (
           <div className="space-y-2.5">
-            {/* Level Selector */}
+            {/* Level Selector, or a banner during a friend's challenge or practice round */}
+            {gameState.challenge || practice ? (
+              <div className="flex items-center gap-2 py-2 px-3 bg-blue-900/50 border border-blue-700 rounded-lg text-sm">
+                <span className="flex-1">
+                  {gameState.challenge ? (
+                    <>
+                      ⚔️ <strong>Friend's challenge</strong> · beat {gameState.challenge.guesses}{' '}
+                      {gameState.challenge.guesses === 1 ? 'guess' : 'guesses'} on {level.name}
+                    </>
+                  ) : (
+                    <>
+                      🎯 <strong>Practice {CHANNELS.find(c => c.key === gameState.focus)!.name}</strong> · the other
+                      pairs are in the hint · no points
+                    </>
+                  )}
+                </span>
+                <button onClick={nextRound} className="text-gray-300 hover:text-white" aria-label="Leave">
+                  ✕
+                </button>
+              </div>
+            ) : (
             <div>
               <div className="grid grid-cols-4 gap-1">
                 {LEVELS.map((l, i) => (
@@ -209,6 +339,7 @@ export default function App() {
               </div>
               <p className="text-xs text-gray-400 text-center mt-1">{level.blurb}</p>
             </div>
+            )}
 
             {/* Stats + Hint */}
             <div className="flex items-center gap-3 text-sm">
@@ -284,6 +415,15 @@ export default function App() {
             ) : (
               <>
                 <RoundSummary target={gameState.color} won={gameState.won} />
+                {gameState.won && !practice && (
+                  <button
+                    onClick={challengeFriend}
+                    className="w-full px-4 py-2.5 bg-blue-600 hover:bg-blue-700 rounded-lg font-semibold transition"
+                  >
+                    ⚔️ Challenge a friend to beat {gameState.guesses.length}
+                  </button>
+                )}
+                {shareStatus && <p className="text-sm text-center text-gray-300">{shareStatus}</p>}
                 <button
                   onClick={nextRound}
                   className="w-full px-4 py-3 bg-green-600 hover:bg-green-700 rounded-lg font-bold text-lg transition"

@@ -17,8 +17,11 @@ export default defineConfig({
         theme_color: '#1f2937',
         background_color: '#111827',
         display: 'standalone',
+        id: '.',
         start_url: '.',
         scope: '.',
+        orientation: 'portrait',
+        categories: ['education', 'games'],
         icons: [
           { src: 'pwa-192.png', sizes: '192x192', type: 'image/png' },
           { src: 'pwa-512.png', sizes: '512x512', type: 'image/png' },

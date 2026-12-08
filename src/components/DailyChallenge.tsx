@@ -14,6 +14,8 @@ import {
 } from '../daily'
 import { usePersistedState } from '../usePersistedState'
 import { useHexEntry } from '../useHexEntry'
+import { useProgress } from '../progress'
+import { fx } from '../feedback'
 import HexDecoder from './HexDecoder'
 import HexKeypad from './HexKeypad'
 import ChannelFeedback from './ChannelFeedback'
@@ -39,6 +41,7 @@ export default function DailyChallenge({ paused = false }: { paused?: boolean })
   const [stats, setStats] = usePersistedState<DailyStats>('daily.stats', EMPTY_STATS)
   const [countdown, setCountdown] = useState(untilMidnight)
   const [shareStatus, setShareStatus] = useState('')
+  const { record, unlock, settings } = useProgress()
 
   const target = dailyColor(today)
   const guesses = saved.date === today ? saved.guesses : [] // a saved game from an earlier day doesn't count
@@ -52,8 +55,16 @@ export default function DailyChallenge({ paused = false }: { paused?: boolean })
     const guess = '#' + entered
     const next = [...guesses, guess]
     setSaved({ date: today, guesses: next })
+    record(guess, target)
     const isWin = guess === target
-    if (isWin || next.length >= DAILY_MAX_GUESSES) setStats(s => recordResult(s, today, isWin, next.length))
+    if (isWin) fx.correct()
+    else fx.wrong()
+    if (isWin || next.length >= DAILY_MAX_GUESSES) {
+      const newStats = recordResult(stats, today, isWin, next.length)
+      setStats(newStats)
+      unlock('daily')
+      if (newStats.streak >= 7) unlock('streak7')
+    }
   }
 
   // Tick the countdown, and roll over to the new day's color at midnight
@@ -71,7 +82,7 @@ export default function DailyChallenge({ paused = false }: { paused?: boolean })
 
   async function share() {
     const url = location.origin + location.pathname
-    const text = shareText(today, guesses, target, won, url)
+    const text = shareText(today, guesses, target, won, url, settings.highContrast)
     try {
       if (navigator.share) {
         await navigator.share({ text })
@@ -212,11 +223,12 @@ export default function DailyChallenge({ paused = false }: { paused?: boolean })
                   </span>
                 ))}
               </span>
-              <span className="ml-auto tracking-wider">{guessSquares(g, target)}</span>
+              <span className="ml-auto tracking-wider">{guessSquares(g, target, settings.highContrast)}</span>
             </div>
           ))}
           <p className="text-[11px] text-gray-500 pt-1">
-            🟩 exact · 🟨 one step off (33 in hex) · ⬛ further. Squares are Red, Green, Blue.
+            {settings.highContrast ? '🟧 exact · 🟦' : '🟩 exact · 🟨'} one step off (33 in hex) · ⬛ further. Squares
+            are Red, Green, Blue.
           </p>
         </div>
       )}

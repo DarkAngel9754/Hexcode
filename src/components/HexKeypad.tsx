@@ -1,4 +1,5 @@
 import { CHANNELS, HEX_DIGITS } from '../hexUtils'
+import { fx } from '../feedback'
 
 interface Props {
   value: string
@@ -21,7 +22,10 @@ export default function HexKeypad({ value, allowed, onDigit, onBackspace, onClea
         return (
           <button
             key={d}
-            onClick={() => onDigit(d)}
+            onClick={() => {
+              fx.tap()
+              onDigit(d)
+            }}
             disabled={full}
             className={`h-11 rounded-lg bg-gray-700 hover:bg-gray-600 active:bg-gray-500 font-mono text-xl font-semibold transition disabled:opacity-30 ${
               full ? '' : channel.text

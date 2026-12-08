@@ -1,79 +1,70 @@
 import { useState } from 'react'
-import { CHANNELS, ChannelKey, Rgb, colorDistance, describeColor, generateRandomColor, hexToRgb } from '../hexUtils'
+import { CHANNELS, describeColor, hexToRgb } from '../hexUtils'
+import { QuizKind, QuizQuestion, makeQuestion } from '../quizQuestions'
 import RoundSummary from './RoundSummary'
 import { usePersistedState } from '../usePersistedState'
+import { useProgress } from '../progress'
+import { fx } from '../feedback'
 
-const MIN_GAP = 60 // every swatch must be at least this far from every other one
+const KINDS: [QuizKind, string][] = [
+  ['read', 'Code → Color'],
+  ['names', 'CSS names'],
+  ['math', 'Color math'],
+]
 
-function toPair(value: number): string {
-  return value.toString(16).padStart(2, '0').toUpperCase()
+function ColoredCode({ code, size }: { code: string; size: string }) {
+  return (
+    <span className={`font-mono ${size}`}>
+      <span className="text-gray-400">#</span>
+      {CHANNELS.map((ch, i) => (
+        <span key={ch.key} className={ch.text}>
+          {code.slice(1 + i * 2, 3 + i * 2)}
+        </span>
+      ))}
+    </span>
+  )
 }
 
-function rgbToHex({ r, g, b }: Rgb): string {
-  return '#' + toPair(r) + toPair(g) + toPair(b)
-}
-
-// Nudge one or two channels of the answer so the wrong options look plausible but distinct
-function makeDistractor(answer: Rgb): string {
-  const keys: ChannelKey[] = ['r', 'g', 'b']
-  const rgb: Rgb = { ...answer }
-  const count = Math.random() < 0.5 ? 1 : 2
-  for (const key of keys.sort(() => Math.random() - 0.5).slice(0, count)) {
-    const shift = (60 + Math.floor(Math.random() * 90)) * (Math.random() < 0.5 ? -1 : 1)
-    rgb[key] = Math.min(255, Math.max(0, rgb[key] + shift))
-  }
-  return rgbToHex(rgb)
-}
-
-interface Question {
-  answer: string
-  options: string[]
-}
-
-function makeQuestion(): Question {
-  const answer = generateRandomColor()
-  const options = [answer]
-  let attempts = 0
-  while (options.length < 4 && attempts < 200) {
-    attempts++
-    const candidate = makeDistractor(hexToRgb(answer))
-    if (options.every(o => colorDistance(o, candidate) >= MIN_GAP)) options.push(candidate)
-  }
-  // Extremely rare fallback: fill with fully random colors if nudging kept colliding (e.g. answer near white)
-  while (options.length < 4) options.push(generateRandomColor())
-  return { answer, options: options.sort(() => Math.random() - 0.5) }
-}
-
-// Reverse of the guessing game: read a code, pick the swatch it makes
+// Three quick-fire question types: read a code, know the CSS names, and do math on codes
 export default function ColorQuiz() {
-  const [question, setQuestion] = useState<Question>(makeQuestion)
+  const [kind, setKind] = usePersistedState<QuizKind>('quiz.kind', 'read')
+  const [question, setQuestion] = useState<QuizQuestion>(() => makeQuestion(kind))
   const [picked, setPicked] = useState<string | null>(null)
   const [streak, setStreak] = usePersistedState('quiz.streak', 0)
   const [best, setBest] = usePersistedState('quiz.best', 0)
   const [answered, setAnswered] = usePersistedState('quiz.answered', 0)
   const [correct, setCorrect] = usePersistedState('quiz.correct', 0)
+  const { unlock, bump } = useProgress()
 
-  const answerRgb = hexToRgb(question.answer)
   const won = picked === question.answer
 
   function pick(option: string) {
     if (picked) return
     setPicked(option)
     setAnswered(n => n + 1)
-    if (option === question.answer) {
-      setCorrect(n => n + 1)
-      setStreak(s => {
-        setBest(b => Math.max(b, s + 1))
-        return s + 1
-      })
-    } else {
+    if (option !== question.answer) {
+      fx.wrong()
       setStreak(0)
+      return
     }
+    fx.correct()
+    const newStreak = streak + 1
+    setCorrect(n => n + 1)
+    setStreak(newStreak)
+    setBest(b => Math.max(b, newStreak))
+    if (newStreak >= 10) unlock('quiz10')
+    if (question.kind === 'math' && bump('mathCorrect') >= 5) unlock('math5')
+    if (question.kind === 'names' && bump('namesCorrect') >= 5) unlock('names5')
   }
 
-  function next() {
-    setQuestion(makeQuestion())
+  function next(nextKind: QuizKind = kind) {
+    setQuestion(makeQuestion(nextKind))
     setPicked(null)
+  }
+
+  function switchKind(k: QuizKind) {
+    setKind(k)
+    next(k)
   }
 
   function resetStats() {
@@ -84,25 +75,34 @@ export default function ColorQuiz() {
   }
 
   return (
-    <div className="space-y-4">
-      <p className="text-sm text-gray-400 text-center">Read the code, then tap the color it makes.</p>
+    <div className="space-y-3">
+      {/* Question type */}
+      <div className="grid grid-cols-3 gap-1">
+        {KINDS.map(([k, label]) => (
+          <button
+            key={k}
+            onClick={() => switchKind(k)}
+            className={`py-1.5 rounded-lg text-sm font-semibold transition ${
+              kind === k ? 'bg-blue-600 text-white' : 'bg-gray-700 text-gray-300 hover:bg-gray-600'
+            }`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
 
       {/* Stats */}
       <div className="flex justify-center gap-6 text-sm">
-        <div className="text-center">
-          <div className="text-2xl font-bold text-yellow-400">{streak}</div>
-          <div className="text-gray-400">streak</div>
-        </div>
-        <div className="text-center">
-          <div className="text-2xl font-bold">{best}</div>
-          <div className="text-gray-400">best</div>
-        </div>
-        <div className="text-center">
-          <div className="text-2xl font-bold">
-            {correct}/{answered}
+        {[
+          [streak, 'streak', 'text-yellow-400'],
+          [best, 'best', ''],
+          [`${correct}/${answered}`, 'correct', ''],
+        ].map(([value, label, color]) => (
+          <div key={label} className="text-center">
+            <div className={`text-2xl font-bold ${color}`}>{value}</div>
+            <div className="text-gray-400">{label}</div>
           </div>
-          <div className="text-gray-400">correct</div>
-        </div>
+        ))}
       </div>
       {answered > 0 && (
         <button onClick={resetStats} className="w-full text-xs text-gray-500 hover:text-white transition -mt-2">
@@ -110,28 +110,19 @@ export default function ColorQuiz() {
         </button>
       )}
 
-      {/* The code to read */}
-      <div className="p-4 bg-gray-800 rounded-xl border border-gray-700 text-center">
-        <div className="font-mono text-4xl tracking-wider">
-          <span className="text-gray-400">#</span>
-          {CHANNELS.map((ch, i) => (
-            <span key={ch.key} className={ch.text}>
-              {question.answer.slice(1 + i * 2, 3 + i * 2)}
-            </span>
-          ))}
-        </div>
-        {!picked && (
-          <div className="flex justify-center gap-4 mt-2 text-xs text-gray-400">
-            {CHANNELS.map(ch => (
-              <span key={ch.key}>
-                <span className={ch.text}>{ch.name}</span> {answerRgb[ch.key]}
-              </span>
-            ))}
-          </div>
+      {/* The question */}
+      <div className="p-4 bg-gray-800 rounded-xl border border-gray-700 text-center space-y-2">
+        <p className="text-sm text-gray-400">{question.prompt}</p>
+        {question.code && <ColoredCode code={question.code} size="text-4xl tracking-wider" />}
+        {question.cssName && (
+          <p className="font-mono text-2xl">
+            <span className="text-gray-400">color:</span> <span className="text-white">{question.cssName}</span>
+            <span className="text-gray-400">;</span>
+          </p>
         )}
       </div>
 
-      {/* Swatches */}
+      {/* Options: swatches when the skill is reading a code, codes when it's reasoning about them */}
       <div className="grid grid-cols-2 gap-3">
         {question.options.map(option => {
           const isAnswer = option === question.answer
@@ -140,9 +131,9 @@ export default function ColorQuiz() {
           if (picked) {
             if (isAnswer) ring = 'border-green-400 ring-4 ring-green-400/40'
             else if (isPicked) ring = 'border-red-400 ring-4 ring-red-400/40'
-            else ring = 'border-gray-700 opacity-50'
+            else ring = 'border-gray-700 opacity-60'
           }
-          return (
+          return question.swatchOptions ? (
             <button
               key={option}
               onClick={() => pick(option)}
@@ -157,6 +148,20 @@ export default function ColorQuiz() {
                 </span>
               )}
             </button>
+          ) : (
+            <button
+              key={option}
+              onClick={() => pick(option)}
+              disabled={!!picked}
+              className={`rounded-xl border-4 bg-gray-800 overflow-hidden transition ${ring}`}
+              aria-label={option}
+            >
+              <div className="py-3">
+                <ColoredCode code={option} size="text-xl" />
+              </div>
+              {/* The color is only revealed after answering, so the code has to be read */}
+              <div className="h-8 transition-colors" style={{ backgroundColor: picked ? option : 'transparent' }} />
+            </button>
           )
         })}
       </div>
@@ -164,12 +169,13 @@ export default function ColorQuiz() {
       {/* Result */}
       {picked && (
         <>
-          <div className="p-4 bg-gray-700 rounded-lg text-center font-semibold text-lg">
-            {won ? '🎉 Correct!' : `❌ Not quite. You picked ${describeColor(hexToRgb(picked))}.`}
+          <div className="p-3 bg-gray-700 rounded-lg text-center font-semibold">
+            {won ? '🎉 Correct!' : `❌ Not quite. The answer was ${question.answer}.`}
           </div>
-          <RoundSummary target={question.answer} won={won} />
+          {question.explain && <p className="text-sm text-blue-200 px-1">💡 {question.explain}</p>}
+          {question.kind === 'read' && <RoundSummary target={question.answer} won={won} />}
           <button
-            onClick={next}
+            onClick={() => next()}
             className="w-full px-4 py-3 bg-green-600 hover:bg-green-700 rounded-lg font-bold text-lg transition"
           >
             Next Question

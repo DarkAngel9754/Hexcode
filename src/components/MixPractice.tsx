@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   CHANNELS,
   ChannelKey,
@@ -11,6 +11,7 @@ import {
   hexToRgb,
   shortForm,
 } from '../hexUtils'
+import { useProgress } from '../progress'
 
 const MATCH_DISTANCE = 30
 
@@ -36,6 +37,11 @@ export default function MixPractice() {
   const hex = rgbToHex(rgb)
   const short = shortForm(hex)
   const matched = target !== null && colorDistance(hex, target) < MATCH_DISTANCE
+  const { unlock } = useProgress()
+
+  useEffect(() => {
+    if (matched) unlock('mix_match')
+  }, [matched, unlock])
 
   function setChannel(key: ChannelKey, value: number) {
     setRgb(prev => ({ ...prev, [key]: clamp(value) }))
@@ -46,7 +52,10 @@ export default function MixPractice() {
     setHexInput(value)
     const digits = value.replace(/#/g, '')
     if (/^[0-9a-f]{6}$/i.test(digits)) setRgb(hexToRgb(digits))
-    else if (/^[0-9a-f]{3}$/i.test(digits)) setRgb(hexToRgb(expandShort(digits)))
+    else if (/^[0-9a-f]{3}$/i.test(digits)) {
+      setRgb(hexToRgb(expandShort(digits)))
+      unlock('shorthand')
+    }
   }
 
   function newTarget() {

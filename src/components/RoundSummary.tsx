@@ -33,6 +33,15 @@ export default function RoundSummary({ target, won }: { target: string; won: boo
           Short form: <span className="font-mono">{short}</span>, since each pair is a doubled digit.
         </p>
       )}
+      <pre className="mt-3 px-3 py-2 bg-gray-950 rounded-md text-xs text-gray-300 overflow-x-auto">
+        <span className="text-gray-500">/* in CSS */</span>
+        {'\n'}color: <span className="text-white">{target}</span>;
+        {short && (
+          <>
+            {'\n'}color: <span className="text-white">{short}</span>; <span className="text-gray-500">/* same */</span>
+          </>
+        )}
+      </pre>
     </div>
   )
 }

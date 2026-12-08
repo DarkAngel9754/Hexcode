@@ -150,6 +150,13 @@ export function matchAccuracy(guess: string, target: string): number {
   return 1 - colorDistance(guess, target) / MAX_DISTANCE
 }
 
+// Banked points for stopping early: up to 60% of what solving on the next guess would pay,
+// curved so only genuinely close guesses earn much. Nothing at or below a 50% match.
+export function partialCreditPoints(bestAccuracy: number, nextWinPoints: number): number {
+  if (bestAccuracy <= 0.5) return 0
+  return Math.round(nextWinPoints * 0.6 * ((bestAccuracy - 0.5) / 0.5) ** 2)
+}
+
 // "#FF8800" -> "#F80" when every pair is a doubled digit, otherwise null
 export function shortForm(hex: string): string | null {
   const d = hex.replace('#', '').toUpperCase()

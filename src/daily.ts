@@ -54,19 +54,28 @@ export function dailyColor(key: string): string {
   return ('#' + pick() + pick() + pick()).toUpperCase()
 }
 
-// 🟩 exact · 🟨 one web-safe step away (0x33) · ⬛ further
-export function guessSquares(guess: string, target: string): string {
+// 🟩 exact · 🟨 one web-safe step away (0x33) · ⬛ further.
+// High contrast swaps to 🟧/🟦 (like Wordle's), which don't rely on telling green from yellow.
+export function guessSquares(guess: string, target: string, highContrast = false): string {
+  const [exact, close] = highContrast ? ['🟧', '🟦'] : ['🟩', '🟨']
   const g = hexToRgb(guess)
   const t = hexToRgb(target)
   return CHANNELS.map(ch => {
     const diff = Math.abs(g[ch.key] - t[ch.key])
-    return diff === 0 ? '🟩' : diff <= 0x33 ? '🟨' : '⬛'
+    return diff === 0 ? exact : diff <= 0x33 ? close : '⬛'
   }).join('')
 }
 
-export function shareText(key: string, guesses: string[], target: string, won: boolean, url: string): string {
+export function shareText(
+  key: string,
+  guesses: string[],
+  target: string,
+  won: boolean,
+  url: string,
+  highContrast = false
+): string {
   const score = won ? `${guesses.length}/${DAILY_MAX_GUESSES}` : `X/${DAILY_MAX_GUESSES}`
-  const rows = guesses.map(g => guessSquares(g, target)).join('\n')
+  const rows = guesses.map(g => guessSquares(g, target, highContrast)).join('\n')
   return `HexCode Daily #${dailyNumber(key)} ${score}\n${rows}\n${url}`
 }
 

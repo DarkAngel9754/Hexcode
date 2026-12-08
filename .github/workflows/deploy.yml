@@ -24,6 +24,8 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      # Tests guard things players rely on, like today's Daily color; a failure stops the deploy
+      - run: npm test
       # Pages serves the site from /<repo-name>/, so assets and the service worker need that prefix
       - run: npm run build
         env:
