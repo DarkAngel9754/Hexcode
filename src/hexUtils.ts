@@ -1,5 +1,57 @@
-export type Difficulty = 'easy' | 'medium' | 'hard'
 export type ChannelKey = 'r' | 'g' | 'b'
+export type Level = 'basics' | 'websafe' | 'full' | 'expert'
+
+export interface LevelInfo {
+  id: Level
+  name: string
+  blurb: string
+  values: number[] | null // allowed values per channel; null = any 0–255
+  coaching: boolean // per-channel feedback after each guess
+  showOffBy: boolean // show exact distance per channel
+  hintDigits: number // digits revealed by the hint (0 = no hint)
+  multiplier: number // score multiplier
+}
+
+// Levels build up: a few pair values first, then more, then everything
+export const LEVELS: LevelInfo[] = [
+  {
+    id: 'basics', name: 'Basics', blurb: 'Pairs are only 00, 80 or FF · 27 colors',
+    values: [0x00, 0x80, 0xff], coaching: true, showOffBy: true, hintDigits: 2, multiplier: 0.5,
+  },
+  {
+    id: 'websafe', name: 'Web-safe', blurb: 'Pairs are 00, 33, 66, 99, CC or FF · 216 colors',
+    values: [0x00, 0x33, 0x66, 0x99, 0xcc, 0xff], coaching: true, showOffBy: true, hintDigits: 2, multiplier: 0.75,
+  },
+  {
+    id: 'full', name: 'Full', blurb: 'Any of 16.7 million colors, with coaching',
+    values: null, coaching: true, showOffBy: false, hintDigits: 1, multiplier: 1,
+  },
+  {
+    id: 'expert', name: 'Expert', blurb: 'Any color · hot/cold only · no hints · 1.5× points',
+    values: null, coaching: false, showOffBy: false, hintDigits: 0, multiplier: 1.5,
+  },
+]
+
+export function getLevel(id: Level): LevelInfo {
+  return LEVELS.find(l => l.id === id) ?? LEVELS[0]
+}
+
+export function generateColorForLevel(level: LevelInfo): string {
+  if (!level.values) return generateRandomColor()
+  const values = level.values
+  const pick = () => values[Math.floor(Math.random() * values.length)].toString(16).padStart(2, '0')
+  return ('#' + pick() + pick() + pick()).toUpperCase()
+}
+
+// Digits that can come next at this position, given the level's allowed pair values.
+// Returns null when every digit is possible.
+export function allowedNextDigits(level: LevelInfo, typed: string): Set<string> | null {
+  if (!level.values || typed.length >= 6) return null
+  const pairs = level.values.map(v => v.toString(16).padStart(2, '0').toUpperCase())
+  if (typed.length % 2 === 0) return new Set(pairs.map(p => p[0]))
+  const first = typed[typed.length - 1]
+  return new Set(pairs.filter(p => p[0] === first).map(p => p[1]))
+}
 
 export interface Rgb {
   r: number

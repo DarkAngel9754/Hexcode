@@ -1,13 +1,14 @@
-import { CHANNELS, Difficulty, compareChannel, hexToRgb, splitPairs } from '../hexUtils'
+import { CHANNELS, compareChannel, hexToRgb, splitPairs } from '../hexUtils'
 
 interface Props {
   guess: string
   target: string
-  difficulty: Difficulty
+  showOffBy: boolean
+  headline: string // overall hot/cold verdict, shown in front of the tip
 }
 
 // Per-channel coaching for the latest guess: which way to move each pair, and which digit to change
-export default function ChannelFeedback({ guess, target, difficulty }: Props) {
+export default function ChannelFeedback({ guess, target, showOffBy, headline }: Props) {
   const guessRgb = hexToRgb(guess)
   const targetRgb = hexToRgb(target)
   const pairs = splitPairs(guess)
@@ -17,28 +18,34 @@ export default function ChannelFeedback({ guess, target, difficulty }: Props) {
 
   let tip = ''
   if (worst.abs >= 16) {
-    tip = `Fix ${worst.ch.name} first by changing the FIRST digit of its pair. Each step there is worth 16.`
+    tip = `Fix ${worst.ch.name} first: change its FIRST digit (each step = 16).`
   } else if (worst.abs > 0) {
-    tip = `You're close! Nudge the SECOND digit of ${worst.ch.name}. Each step there is worth just 1.`
+    tip = `Nudge the SECOND digit of ${worst.ch.name} (each step = 1).`
   }
 
   return (
-    <div className="mb-4 space-y-2">
-      {results.map(({ ch, direction, closeness, abs }) => (
-        <div key={ch.key} className="flex items-center gap-3 p-2 bg-gray-800 rounded-lg text-sm">
-          <span className={`w-12 font-semibold ${ch.text}`}>{ch.name}</span>
-          <span className="font-mono text-base">{pairs[ch.key]}</span>
-          <span className="flex-1 text-right">
-            {direction === 'exact' && <span className="text-green-400">✓ exact!</span>}
-            {direction === 'up' && <>⬆ needs more <span className="text-gray-400">({closeness}</span></>}
-            {direction === 'down' && <>⬇ too much <span className="text-gray-400">({closeness}</span></>}
+    <div className="space-y-1.5">
+      <div className="grid grid-cols-3 gap-1.5">
+        {results.map(({ ch, direction, closeness, abs }) => (
+          <div key={ch.key} className="p-1.5 bg-gray-800 rounded-md text-center">
+            <div className={`text-[11px] font-semibold ${ch.text}`}>
+              {ch.name} <span className="font-mono text-white">{pairs[ch.key]}</span>
+            </div>
+            <div className={`text-sm font-semibold ${direction === 'exact' ? 'text-green-400' : ''}`}>
+              {direction === 'exact' ? '✓ exact' : direction === 'up' ? '⬆ more' : '⬇ less'}
+            </div>
             {direction !== 'exact' && (
-              <span className="text-gray-400">{difficulty === 'easy' ? `, off by ${abs})` : ')'}</span>
+              <div className="text-[11px] text-gray-400">
+                {closeness}
+                {showOffBy && ` · off ${abs}`}
+              </div>
             )}
-          </span>
-        </div>
-      ))}
-      {tip && <p className="text-sm text-blue-300 px-1">💡 {tip}</p>}
+          </div>
+        ))}
+      </div>
+      <p className="text-xs text-blue-300 px-1">
+        <strong className="text-white">{headline}</strong> {tip}
+      </p>
     </div>
   )
 }
