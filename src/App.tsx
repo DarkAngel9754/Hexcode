@@ -1,15 +1,15 @@
-import { useEffect, useRef, useState } from 'react'
+import { useState } from 'react'
 import {
   CHANNELS,
   LEVELS,
   Level,
   allowedNextDigits,
-  colorDistance,
   compareChannel,
   describeColor,
   generateColorForLevel,
   getLevel,
   hexToRgb,
+  hotColdVerdict,
 } from './hexUtils'
 import HexDecoder from './components/HexDecoder'
 import HexKeypad from './components/HexKeypad'
@@ -18,9 +18,11 @@ import RoundSummary from './components/RoundSummary'
 import HexLesson from './components/HexLesson'
 import MixPractice from './components/MixPractice'
 import ColorQuiz from './components/ColorQuiz'
+import DailyChallenge from './components/DailyChallenge'
 import { usePersistedState } from './usePersistedState'
+import { useHexEntry } from './useHexEntry'
 
-type Mode = 'guess' | 'mix' | 'quiz'
+type Mode = 'guess' | 'daily' | 'mix' | 'quiz'
 
 interface GameState {
   color: string
@@ -49,28 +51,16 @@ export default function App() {
   const [score, setScore] = usePersistedState('score', 0)
   const [bestScore, setBestScore] = usePersistedState('bestScore', 0)
   const [gameState, setGameState] = useState<GameState>(() => newRound(levelId))
-  const [code, setCodeState] = useState('') // up to 6 hex digits, no '#'
-  // Mirror of `code` that's current even between renders, so fast typing then Enter never reads a stale value
-  const codeRef = useRef('')
   const [showLesson, setShowLesson] = useState(false)
   const [mode, setMode] = useState<Mode>('guess')
+  const { code, addDigit, backspace, clear, submit } = useHexEntry(mode === 'guess' && gameState.gameActive, handleGuess)
 
   const level = getLevel(levelId)
   const lastGuess = gameState.guesses[gameState.guesses.length - 1]
   const hint = level.hintDigits > 0 ? gameState.color.slice(0, 1 + level.hintDigits).padEnd(7, '•') : ''
 
-  function setCode(next: string) {
-    codeRef.current = next
-    setCodeState(next)
-  }
-
-  function addDigit(digit: string) {
-    if (codeRef.current.length < 6) setCode(codeRef.current + digit.toUpperCase())
-  }
-
-  function handleGuess() {
-    if (codeRef.current.length !== 6) return
-    const guess = '#' + codeRef.current
+  function handleGuess(code: string) {
+    const guess = '#' + code
     const newGuesses = [...gameState.guesses, guess]
 
     if (guess === gameState.color) {
@@ -86,42 +76,9 @@ export default function App() {
         guesses: newGuesses,
       }))
     } else {
-      const distance = colorDistance(guess, gameState.color)
-      let feedbackMsg = ''
-      if (distance < 50) feedbackMsg = '🔥 Very close!'
-      else if (distance < 100) feedbackMsg = '🌡️ Getting closer'
-      else if (distance < 150) feedbackMsg = '❄️ Far away'
-      else feedbackMsg = '🧊 Very far'
-
-      setGameState(prev => ({ ...prev, guesses: newGuesses, feedback: feedbackMsg }))
+      setGameState(prev => ({ ...prev, guesses: newGuesses, feedback: hotColdVerdict(guess, prev.color) }))
     }
-    setCode('')
   }
-
-  // Physical keyboard: type hex digits anywhere on the page, Enter to guess
-  useEffect(() => {
-    if (mode !== 'guess' || !gameState.gameActive) return
-    function onKey(e: KeyboardEvent) {
-      if (e.ctrlKey || e.metaKey || e.altKey) return
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return
-      if (/^[0-9a-f]$/i.test(e.key)) addDigit(e.key)
-      else if (e.key === 'Backspace') setCode(codeRef.current.slice(0, -1))
-      else if (e.key === 'Escape') setCode('')
-      else if (e.key === 'Enter') handleGuess()
-      else return
-      e.preventDefault()
-    }
-    function onPaste(e: ClipboardEvent) {
-      const digits = (e.clipboardData?.getData('text') ?? '').replace(/[^0-9a-f]/gi, '').slice(0, 6)
-      if (digits) setCode(digits.toUpperCase())
-    }
-    window.addEventListener('keydown', onKey)
-    window.addEventListener('paste', onPaste)
-    return () => {
-      window.removeEventListener('keydown', onKey)
-      window.removeEventListener('paste', onPaste)
-    }
-  })
 
   function giveUp() {
     setGameState(prev => ({
@@ -130,18 +87,18 @@ export default function App() {
       won: false,
       feedback: '👀 Answer revealed. No points, but now you know how it works!',
     }))
-    setCode('')
+    clear()
   }
 
   function nextRound() {
     setGameState(newRound(levelId))
-    setCode('')
+    clear()
   }
 
   function resetGame(newLevel: Level = levelId) {
     setScore(0)
     setGameState(newRound(newLevel))
-    setCode('')
+    clear()
   }
 
   // The band under the target shows your typed code once complete, otherwise your last guess
@@ -164,20 +121,22 @@ export default function App() {
         {showLesson && <HexLesson />}
 
         {/* Mode Tabs */}
-        <div className="mb-3 grid grid-cols-3 gap-1 p-1 bg-gray-800 rounded-lg">
-          {([['guess', '🎮 Guess'], ['mix', '🎨 Mix it'], ['quiz', '🧠 Quiz']] as const).map(([m, label]) => (
+        <div className="mb-3 grid grid-cols-4 gap-1 p-1 bg-gray-800 rounded-lg">
+          {([['guess', '🎮', 'Guess'], ['daily', '📅', 'Daily'], ['mix', '🎨', 'Mix it'], ['quiz', '🧠', 'Quiz']] as const).map(([m, icon, label]) => (
             <button
               key={m}
               onClick={() => setMode(m)}
-              className={`px-2 py-1.5 rounded-md font-semibold transition ${
+              className={`px-1 py-1.5 rounded-md text-sm font-semibold transition leading-tight ${
                 mode === m ? 'bg-gray-600 text-white' : 'text-gray-400 hover:text-white'
               }`}
             >
+              <span className="mr-1">{icon}</span>
               {label}
             </button>
           ))}
         </div>
 
+        {mode === 'daily' && <DailyChallenge />}
         {mode === 'mix' && <MixPractice />}
         {mode === 'quiz' && <ColorQuiz />}
         {mode === 'guess' && (
@@ -260,9 +219,9 @@ export default function App() {
                   value={code}
                   allowed={allowedNextDigits(level, code)}
                   onDigit={addDigit}
-                  onBackspace={() => setCode(codeRef.current.slice(0, -1))}
-                  onClear={() => setCode('')}
-                  onSubmit={handleGuess}
+                  onBackspace={backspace}
+                  onClear={clear}
+                  onSubmit={submit}
                 />
                 {gameState.guesses.length > 0 && (
                   <button

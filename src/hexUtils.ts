@@ -143,6 +143,14 @@ export function describeColor({ r, g, b }: Rgb): string {
   return name
 }
 
+export function hotColdVerdict(guess: string, target: string): string {
+  const distance = colorDistance(guess, target)
+  if (distance < 50) return '🔥 Very close!'
+  if (distance < 100) return '🌡️ Getting closer'
+  if (distance < 150) return '❄️ Far away'
+  return '🧊 Very far'
+}
+
 export type Direction = 'up' | 'down' | 'exact'
 
 export function compareChannel(guess: number, target: number) {
