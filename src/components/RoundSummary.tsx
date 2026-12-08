@@ -1,9 +1,10 @@
-import { CHANNELS, describeAmount, describeColor, hexToRgb, pairParts, splitPairs } from '../hexUtils'
+import { CHANNELS, describeAmount, describeColor, hexToRgb, pairParts, shortForm, splitPairs } from '../hexUtils'
 
 // End-of-round explanation of how the answer's code builds the color
 export default function RoundSummary({ target, won }: { target: string; won: boolean }) {
   const pairs = splitPairs(target)
   const rgb = hexToRgb(target)
+  const short = shortForm(target)
 
   return (
     <div className="mb-4 p-4 bg-gray-800 rounded-lg border border-gray-700">
@@ -27,6 +28,11 @@ export default function RoundSummary({ target, won }: { target: string; won: boo
       <p className="text-sm text-gray-300 mt-3">
         Mixing that light gives <strong>{describeColor(rgb)}</strong>.
       </p>
+      {short && (
+        <p className="text-sm text-purple-300 mt-1">
+          Short form: <span className="font-mono">{short}</span>, since each pair is a doubled digit.
+        </p>
+      )}
     </div>
   )
 }

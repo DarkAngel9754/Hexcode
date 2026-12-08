@@ -7,7 +7,9 @@ import {
   describeAmount,
   describeColor,
   generateRandomColor,
+  expandShort,
   hexToRgb,
+  shortForm,
 } from '../hexUtils'
 
 const MATCH_DISTANCE = 30
@@ -32,6 +34,7 @@ export default function MixPractice() {
   const [showTargetCode, setShowTargetCode] = useState(false)
 
   const hex = rgbToHex(rgb)
+  const short = shortForm(hex)
   const matched = target !== null && colorDistance(hex, target) < MATCH_DISTANCE
 
   function setChannel(key: ChannelKey, value: number) {
@@ -43,6 +46,7 @@ export default function MixPractice() {
     setHexInput(value)
     const digits = value.replace(/#/g, '')
     if (/^[0-9a-f]{6}$/i.test(digits)) setRgb(hexToRgb(digits))
+    else if (/^[0-9a-f]{3}$/i.test(digits)) setRgb(hexToRgb(expandShort(digits)))
   }
 
   function newTarget() {
@@ -109,6 +113,11 @@ export default function MixPractice() {
       <p className="text-xs text-gray-500 text-center -mt-2">
         ▲ on a first digit adds 16, and ▲ on a second digit adds 1
       </p>
+      {short && (
+        <p className="text-xs text-center text-purple-300 -mt-2">
+          Short form: <span className="font-mono">{short}</span> (each digit doubles back to {hex})
+        </p>
+      )}
 
       {/* Sliders */}
       <div className="p-3 bg-gray-800 rounded-lg border border-gray-700 space-y-3">
@@ -144,7 +153,7 @@ export default function MixPractice() {
         type="text"
         value={hexInput}
         onChange={e => handleHexInput(e.target.value)}
-        placeholder="Or type a code to load it, e.g. #FF8800"
+        placeholder="Or type a code to load it, e.g. #FF8800 or #F80"
         maxLength={7}
         className="w-full px-4 py-2 rounded-lg bg-gray-700 text-white placeholder-gray-400 font-mono text-center focus:outline-none focus:ring-2 focus:ring-blue-500"
       />

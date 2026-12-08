@@ -1,4 +1,6 @@
-import { HEX_DIGITS } from '../hexUtils'
+import { HEX_DIGITS, expandShort } from '../hexUtils'
+
+const SHORT_CODES = ['#F80', '#FFF', '#000', '#0AF', '#C0C', '#963']
 
 const MIXES = [
   { hex: '#FF0000', label: 'red' },
@@ -70,7 +72,31 @@ export default function HexLesson() {
       </section>
 
       <section>
-        <h3 className="font-semibold text-white mb-2">5 · Strategy</h3>
+        <h3 className="font-semibold text-white mb-2">5 · Short codes</h3>
+        <p className="mb-2">
+          When both digits of every pair match, you can write each pair once. The browser doubles each digit back:
+        </p>
+        <div className="grid grid-cols-2 gap-2">
+          {SHORT_CODES.map(s => (
+            <div key={s} className="flex items-center gap-2">
+              <div
+                className="w-6 h-6 rounded border border-gray-500 shrink-0"
+                style={{ backgroundColor: s }}
+              />
+              <span className="font-mono text-xs">
+                <span className="text-white">{s}</span> → #{expandShort(s.slice(1))}
+              </span>
+            </div>
+          ))}
+        </div>
+        <p className="mt-2">
+          <span className="font-mono">#3A7FC2</span> has no short form, because 3≠A, 7≠F and C≠2. Every Daily color
+          has one: try writing your answer short!
+        </p>
+      </section>
+
+      <section>
+        <h3 className="font-semibold text-white mb-2">6 · Strategy</h3>
         <ul className="list-disc pl-5 space-y-1">
           <li>Ask: which of red, green and blue is strongest? Which is weakest?</li>
           <li>Pick the first digit of each pair first. Get the rough color right.</li>

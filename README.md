@@ -14,11 +14,13 @@ A fun, interactive color hex code guessing game built with React, TypeScript, an
 
 ## Learn As You Play
 
+- ▶️ **Hands-on tutorial**: Five tiny tasks instead of reading: make yellow from light, make orange from pairs, find the biggest hex digit, spot which code has more red. Opens on the first visit, skippable, replayable from the header
+- ✂️ **Short codes**: A lesson card on `#F80` = `#FF8800`; Mix it accepts 3-digit codes and shows the short form of your mix, and round breakdowns show the answer's short form when it has one
+- 🎯 **Partial credit**: Every guess shows a % match. After your first guess you can stop and bank points for your best guess (above 50% match). It's always less than solving, so finishing still pays more
 - 📘 **Built-in lesson**: Hex digits, the `#RRGGBB` pairs, how to read a pair (`first × 16 + second`), how light mixes, and strategy tips
 - 🔍 **Live decoder**: As you type, your code is split into Red/Green/Blue with the math and a preview of your color
 - 🎚️ **Per-channel coaching** (Levels 1–3): Shows whether each channel needs more or less, and whether to change the first or second digit
 - 🧾 **Round breakdown**: After each round, see how the answer's code builds the color
-- 👀 **Reveal answer**: Stuck? Reveal it (no points) and learn from the breakdown
 - 🎨 **Mix it practice mode**: Drag Red/Green/Blue sliders or step individual hex digits (▲ on a first digit adds 16, on a second digit adds 1) and watch the code and color change together. Type a code to load it, or try matching a random target color
 - 📅 **Daily challenge**: The same Web-safe color for everyone each day, 6 guesses with coaching, a 🟩🟨⬛ result you can share, a countdown to the next one, and streak/guess-distribution stats
 - 🧠 **Quiz mode**: The reverse skill — read a hex code and pick which of four swatches it makes. Tracks your streak, and explains the code after each answer

@@ -33,7 +33,7 @@ function untilMidnight(): string {
 }
 
 // Same color for everyone each day, 6 guesses, shareable emoji result
-export default function DailyChallenge() {
+export default function DailyChallenge({ paused = false }: { paused?: boolean }) {
   const [today, setToday] = useState(dateKey)
   const [saved, setSaved] = usePersistedState<SavedDay>('daily.current', { date: today, guesses: [] })
   const [stats, setStats] = usePersistedState<DailyStats>('daily.stats', EMPTY_STATS)
@@ -46,7 +46,7 @@ export default function DailyChallenge() {
   const won = lastGuess === target
   const finished = won || guesses.length >= DAILY_MAX_GUESSES
 
-  const { code, addDigit, backspace, clear, submit } = useHexEntry(!finished, handleGuess)
+  const { code, addDigit, backspace, clear, submit } = useHexEntry(!finished && !paused, handleGuess)
 
   function handleGuess(entered: string) {
     const guess = '#' + entered

@@ -10,6 +10,7 @@ import {
   getLevel,
   hexToRgb,
   hotColdVerdict,
+  matchAccuracy,
 } from './hexUtils'
 import HexDecoder from './components/HexDecoder'
 import HexKeypad from './components/HexKeypad'
@@ -19,6 +20,7 @@ import HexLesson from './components/HexLesson'
 import MixPractice from './components/MixPractice'
 import ColorQuiz from './components/ColorQuiz'
 import DailyChallenge from './components/DailyChallenge'
+import Tutorial from './components/Tutorial'
 import { usePersistedState } from './usePersistedState'
 import { useHexEntry } from './useHexEntry'
 
@@ -52,11 +54,28 @@ export default function App() {
   const [bestScore, setBestScore] = usePersistedState('bestScore', 0)
   const [gameState, setGameState] = useState<GameState>(() => newRound(levelId))
   const [showLesson, setShowLesson] = useState(false)
+  const [tutorialDone, setTutorialDone] = usePersistedState('tutorialDone', false)
+  const [showTutorial, setShowTutorial] = useState(!tutorialDone)
   const [mode, setMode] = useState<Mode>('guess')
-  const { code, addDigit, backspace, clear, submit } = useHexEntry(mode === 'guess' && gameState.gameActive, handleGuess)
+  const { code, addDigit, backspace, clear, submit } = useHexEntry(
+    mode === 'guess' && gameState.gameActive && !showTutorial,
+    handleGuess
+  )
 
   const level = getLevel(levelId)
   const lastGuess = gameState.guesses[gameState.guesses.length - 1]
+  // Points for solving on the next guess; partial credit is a share of this, so finishing always pays more
+  function winPoints(guessCount: number) {
+    return Math.round(Math.max(100 - guessCount * 10, 10) * level.multiplier)
+  }
+  const bestAccuracy = Math.max(0, ...gameState.guesses.map(g => matchAccuracy(g, gameState.color)))
+  const partial = {
+    pct: Math.round(bestAccuracy * 100),
+    points:
+      bestAccuracy > 0.5
+        ? Math.round(winPoints(gameState.guesses.length + 1) * 0.6 * ((bestAccuracy - 0.5) / 0.5) ** 2)
+        : 0,
+  }
   const hint = level.hintDigits > 0 ? gameState.color.slice(0, 1 + level.hintDigits).padEnd(7, '•') : ''
 
   function handleGuess(code: string) {
@@ -64,7 +83,7 @@ export default function App() {
     const newGuesses = [...gameState.guesses, guess]
 
     if (guess === gameState.color) {
-      const pointsEarned = Math.round(Math.max(100 - newGuesses.length * 10, 10) * level.multiplier)
+      const pointsEarned = winPoints(newGuesses.length)
       const newScore = score + pointsEarned
       setScore(newScore)
       setBestScore(b => Math.max(b, newScore))
@@ -76,18 +95,39 @@ export default function App() {
         guesses: newGuesses,
       }))
     } else {
-      setGameState(prev => ({ ...prev, guesses: newGuesses, feedback: hotColdVerdict(guess, prev.color) }))
+      const pct = Math.round(matchAccuracy(guess, gameState.color) * 100)
+      setGameState(prev => ({ ...prev, guesses: newGuesses, feedback: `${hotColdVerdict(guess, prev.color)} · ${pct}% match` }))
     }
   }
 
-  function giveUp() {
+  function bankPartialCredit() {
+    const earned = partial.points
+    if (earned > 0) {
+      const newScore = score + earned
+      setScore(newScore)
+      setBestScore(b => Math.max(b, newScore))
+    }
     setGameState(prev => ({
       ...prev,
       gameActive: false,
       won: false,
-      feedback: '👀 Answer revealed. No points, but now you know how it works!',
+      feedback:
+        earned > 0
+          ? `🎯 Banked +${earned} points for a ${partial.pct}% match`
+          : '👀 Answer revealed. Get above 50% match to earn partial credit.',
     }))
     clear()
+  }
+
+  function closeTutorial(startPlaying: boolean) {
+    setShowTutorial(false)
+    setTutorialDone(true)
+    if (!startPlaying) return
+    setMode('guess')
+    if (levelId !== 'basics') {
+      setLevelId('basics')
+      resetGame('basics')
+    }
   }
 
   function nextRound() {
@@ -112,6 +152,12 @@ export default function App() {
         <div className="flex items-center justify-between pt-3 pb-3">
           <h1 className="text-2xl font-bold">HexCode</h1>
           <button
+            onClick={() => setShowTutorial(true)}
+            className="ml-auto mr-2 px-3 py-1.5 bg-gray-700 hover:bg-gray-600 rounded-lg text-sm font-semibold transition"
+          >
+            ▶ Tutorial
+          </button>
+          <button
             onClick={() => setShowLesson(s => !s)}
             className="px-3 py-1.5 bg-gray-700 hover:bg-gray-600 rounded-lg text-sm font-semibold transition"
           >
@@ -119,6 +165,7 @@ export default function App() {
           </button>
         </div>
         {showLesson && <HexLesson />}
+        {showTutorial && <Tutorial onClose={closeTutorial} />}
 
         {/* Mode Tabs */}
         <div className="mb-3 grid grid-cols-4 gap-1 p-1 bg-gray-800 rounded-lg">
@@ -136,7 +183,7 @@ export default function App() {
           ))}
         </div>
 
-        {mode === 'daily' && <DailyChallenge />}
+        {mode === 'daily' && <DailyChallenge paused={showTutorial} />}
         {mode === 'mix' && <MixPractice />}
         {mode === 'quiz' && <ColorQuiz />}
         {mode === 'guess' && (
@@ -225,10 +272,12 @@ export default function App() {
                 />
                 {gameState.guesses.length > 0 && (
                   <button
-                    onClick={giveUp}
+                    onClick={bankPartialCredit}
                     className="w-full py-1 text-sm text-gray-400 hover:text-white transition"
                   >
-                    Stuck? Reveal the answer
+                    {partial.points > 0
+                      ? `Stop here: take ${partial.points} pts for your ${partial.pct}% match`
+                      : 'Stuck? Reveal the answer'}
                   </button>
                 )}
               </>
@@ -262,6 +311,9 @@ export default function App() {
                               {guess.slice(1 + i * 2, 3 + i * 2)}
                             </span>
                           ))}
+                        </span>
+                        <span className="text-xs text-gray-400">
+                          {Math.round(matchAccuracy(guess, gameState.color) * 100)}%
                         </span>
                         {level.coaching && (
                           <span className="ml-auto flex gap-2 text-xs text-gray-400">

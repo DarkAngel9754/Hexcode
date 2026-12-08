@@ -143,6 +143,25 @@ export function describeColor({ r, g, b }: Rgb): string {
   return name
 }
 
+const MAX_DISTANCE = Math.sqrt(3 * 255 ** 2) // black to white
+
+// How close a guess is, from 0 (opposite corner of the color cube) to 1 (exact)
+export function matchAccuracy(guess: string, target: string): number {
+  return 1 - colorDistance(guess, target) / MAX_DISTANCE
+}
+
+// "#FF8800" -> "#F80" when every pair is a doubled digit, otherwise null
+export function shortForm(hex: string): string | null {
+  const d = hex.replace('#', '').toUpperCase()
+  if (d.length !== 6 || d[0] !== d[1] || d[2] !== d[3] || d[4] !== d[5]) return null
+  return '#' + d[0] + d[2] + d[4]
+}
+
+// "F80" -> "FF8800"
+export function expandShort(digits: string): string {
+  return digits.split('').map(d => d + d).join('').toUpperCase()
+}
+
 export function hotColdVerdict(guess: string, target: string): string {
   const distance = colorDistance(guess, target)
   if (distance < 50) return '🔥 Very close!'
