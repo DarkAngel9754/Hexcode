@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "app.netlify.learnhexcode",
+      "sha256_cert_fingerprints": [
+        "9C:14:29:DC:DE:AF:C3:90:11:99:69:89:3D:80:CE:C1:8B:C3:9A:C2:07:23:37:43:55:4A:11:90:88:51:C4:34"
+      ]
+    }
+  }
+]
